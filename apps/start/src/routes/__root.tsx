@@ -8,16 +8,14 @@ import { useEffect } from 'react';
 
 import 'flag-icons/css/flag-icons.min.css';
 import 'katex/dist/katex.min.css';
-import 'react-grid-layout/css/styles.css';
-import 'react-resizable/css/styles.css';
-import type { AppRouter } from '@openpanel/trpc';
+import type { AppRouter } from '@openpanel/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import type { TRPCOptionsProxy } from '@trpc/tanstack-react-query';
 import { LockIcon } from 'lucide-react';
 import appCss from '../styles.css?url';
 import type { ConfigResonse } from './api/config';
-import { FullPageEmptyState } from '@/components/full-page-empty-state';
+import { EmptyState } from '@/components/empty-state';
 import { FullPageErrorState } from '@/components/full-page-error-state';
 import FullPageLoadingState from '@/components/full-page-loading-state';
 import { Providers } from '@/components/providers';
@@ -74,13 +72,14 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
     // hard-redirects them to /login.
     if (error instanceof TRPCClientError && error.data?.httpStatus === 403) {
       return (
-        <FullPageEmptyState
+        <EmptyState
           description={error.message}
           icon={LockIcon}
           title="No access"
+          variant="page"
         >
           <LinkButton href="/">Go back to home</LinkButton>
-        </FullPageEmptyState>
+        </EmptyState>
       );
     }
     return (
@@ -123,7 +122,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body className="grainy min-h-screen bg-def-100 font-sans text-base leading-normal antialiased">
+      <body className="grainy min-h-screen bg-def-100 font-sans text-sm antialiased">
         <OpIdentify />
         <Providers>{children}</Providers>
         <ThemeScriptOnce />

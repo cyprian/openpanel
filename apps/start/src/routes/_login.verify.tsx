@@ -1,16 +1,17 @@
-import { useTRPC } from '@/integrations/trpc/react';
+import { useMutation } from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { AuthHeading } from '@/components/auth/auth-shell';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
 } from '@/components/ui/input-otp';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useTRPC } from '@/integrations/trpc/react';
 import { createTitle, PAGE_TITLES } from '@/utils/title';
-import { useMutation } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
-import { toast } from 'sonner';
 
 export const Route = createFileRoute('/_login/verify')({
   component: VerifyPage,
@@ -37,7 +38,7 @@ function VerifyPage() {
         toast.error(error.message);
         setCode('');
       },
-    }),
+    })
   );
 
   const canSubmit =
@@ -45,36 +46,36 @@ function VerifyPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit) {
+      return;
+    }
     mutation.mutate({ code });
   };
 
   return (
-    <form onSubmit={handleSubmit} className="col w-full gap-8 text-left">
-      <div>
-        <h1 className="mb-2 font-bold text-3xl text-foreground">
-          Two-factor authentication
-        </h1>
-        <p className="text-muted-foreground">
-          {mode === 'totp'
+    <form className="col w-full gap-8" onSubmit={handleSubmit}>
+      <AuthHeading
+        description={
+          mode === 'totp'
             ? 'Enter the 6-digit code from your authenticator app.'
-            : 'Enter one of your recovery codes. Each code can be used only once.'}
-        </p>
-      </div>
+            : 'Enter one of your recovery codes. Each code can be used only once.'
+        }
+        title="Two-factor authentication"
+      />
 
       {mode === 'totp' ? (
         <div className="col items-center gap-4">
           <InputOTP
+            autoFocus
+            disabled={mutation.isPending}
             maxLength={6}
-            value={code}
             onChange={(value) => {
               setCode(value);
               if (value.length === 6) {
                 mutation.mutate({ code: value });
               }
             }}
-            disabled={mutation.isPending}
-            autoFocus
+            value={code}
           >
             <InputOTPGroup>
               <InputOTPSlot index={0} />
@@ -88,39 +89,41 @@ function VerifyPage() {
         </div>
       ) : (
         <Input
-          placeholder="ABCDE-FGHIJ"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          autoFocus
+          aria-label="Recovery code"
           autoCapitalize="characters"
+          autoFocus
           disabled={mutation.isPending}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="ABCDE-FGHIJ"
+          size="xl"
+          value={code}
         />
       )}
 
       <Button
-        type="submit"
-        size="lg"
         disabled={!canSubmit}
         loading={mutation.isPending}
+        size="xl"
+        type="submit"
       >
         Verify
       </Button>
 
       <button
-        type="button"
+        className="text-center text-muted-foreground text-sm transition-colors hover:text-foreground hover:underline"
         onClick={() => {
           setMode(mode === 'totp' ? 'recovery' : 'totp');
           setCode('');
         }}
-        className="text-sm text-muted-foreground hover:text-highlight hover:underline transition-colors duration-200 text-center"
+        type="button"
       >
         {mode === 'totp'
           ? 'Use a recovery code instead'
           : 'Use authenticator app instead'}
       </button>
       <a
+        className="text-center text-muted-foreground text-sm hover:text-foreground hover:underline"
         href="/login"
-        className="text-xs text-muted-foreground hover:underline text-center"
       >
         Sign in with a different account
       </a>

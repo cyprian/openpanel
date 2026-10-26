@@ -1,170 +1,263 @@
-# AGENTS.md
+NEVER CALL FORMAT or run auto-format/fix commands. The fork owner explicitly defers formatting until the large merges are complete.
 
-NEVER CALL FORMAT! WE'LL FORMAT IN THE FUTURE WHEN WE HAVE MERGED ALL BIG PRS!
+# OpenPanel — agent guide
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+**If `WORKTREE.md` exists in the repo root, read it before anything else.** The tooling
+that created this worktree generates it: URLs, ports, database names, the seeded login
+and client secrets, where the process logs are and how to restart a process. Never guess
+a URL or port — take them from `WORKTREE.md` or from your shell env (`$DASHBOARD_URL`,
+`$API_URL`, `$DATABASE_URL`, `$CLICKHOUSE_URL`, `$REDIS_URL`).
 
-## Project Overview
+Backend conventions (module layout, procedure builders, queues, tests) are the
+contract in `packages/core/AGENTS.md`. Read it before touching `packages/core`.
 
-Openpanel is an open-source web/product analytics platform (Mixpanel alternative). It's a **pnpm monorepo** with apps, packages, tooling, and SDKs.
+## What this is
 
-## Common Commands
+Open-source product analytics (a Mixpanel alternative). Bun monorepo.
+
+| Path | What | Stack |
+|---|---|---|
+| `packages/core` | The backend: every module, the tRPC router, Elysia routes, BullMQ jobs, ingest | TypeScript |
+| `apps/api` | Thin shell that mounts core; `ROLE=api\|worker\|all` picks what one process runs | Elysia on Bun |
+| `apps/start` | The dashboard | TanStack Start, React 19, Redux Toolkit, Tailwind v4, Recharts |
+| `packages/db` | Prisma (Postgres) + ClickHouse client and the `sql` tag (`src/clickhouse/sql.ts`) | |
+| `packages/seed` | Deterministic seed data for Postgres + ClickHouse (`bun run seed`) | |
+| `packages/redis`, `packages/email`, `packages/payments`, `packages/sdks/*` | Redis client/locks/pubsub, React Email, billing, client SDKs | |
+| `apps/public` | Marketing + docs | Next.js, Fumadocs |
+
+Data flow: SDK → `POST /track` (`packages/core/src/modules/ingest`) → Kafka → the
+worker role → ClickHouse (`events`, `sessions`, `profiles`, materialized views).
+Dashboard → tRPC (`$API_URL/trpc`) → ClickHouse for analytics, Postgres for config.
+
+## Your environment
+
+You are usually inside a **worktree** under `.worktrees/<name>` with its own port block,
+its own Postgres/ClickHouse database (`openpanel_<name>`), Redis db index and Kafka
+topics. `WORKTREE.md` says which, and whether the processes (`web`, `api`, `studio`) are
+supervised for you.
+
+- **Supervised processes**: `WORKTREE.md` gives the log files and the exact restart
+  command. Prefer restarting over starting your own copy — two processes on one port is
+  the usual cause of "my change does nothing". If the supervisor is gone, your shell has
+  the same env it used, so `bun run --filter @openpanel/api dev` (or `start`) starts a
+  process on the right port. `tail -f` the log while you test.
+- Env is injected into your shell and wins over `.env`; `.env` in a worktree is a copy of
+  the main checkout's and mostly irrelevant.
+- Never point at another worktree's database or edit files under `.worktrees/`.
+- Migrations: `bun run --filter @openpanel/db migrate:deploy` runs both Prisma and the
+  ClickHouse code migrations against *your* databases (already run when the worktree was
+  created and seeded).
+
+Without `WORKTREE.md` you are in a plain checkout: `.env` applies, `bun run dock:up`
+starts Postgres/Redis/ClickHouse/Redpanda, and `bun run dev` starts api + dashboard.
+The dashboard's server side runs under the Cloudflare Vite plugin, which reads
+`apps/start/.env.local` (and wrangler `vars`) rather than your shell — set `API_URL` and
+`DASHBOARD_URL` there, or export `CLOUDFLARE_INCLUDE_PROCESS_ENV=true` to make it use
+the shell env.
+
+## Data
+
+- `bun run seed` — seeds a user, organization, projects and clients into Postgres and
+  realistic events/sessions/profiles into ClickHouse. `--size small` (default, ~14
+  days), `medium`, `large`, `xl` (tens of millions of events, for query-performance
+  work), or `--days N --sessions-per-day N`. `--reset` wipes the seeded projects first.
+  Same `--seed` ⇒ identical data. `--dry-run` prints the row estimate.
+- `.seed.json` (gitignored, repo root) holds what was seeded: login, organization and
+  project ids, client ids and secrets, and per project which funnels and breakdowns the
+  data is built to show. `WORKTREE.md` repeats the important ones. The four projects
+  (web, SaaS, shop, app) differ in identity: only identified projects have retention;
+  see `packages/seed/README.md`.
+- Direct database access: `bun run --filter @openpanel/db studio` (Prisma Studio on
+  `$STUDIO_PORT`), or `psql "$DATABASE_URL"` / `clickhouse-client` / `redis-cli` with the
+  URLs from your env.
+
+## How to verify your work
+
+Verify like a user would, then like CI would. Pick the rows that match what you changed;
+a one-line fix does not need the full suite, a query or ingest change always does.
+
+| You changed | Verify with | Also run |
+|---|---|---|
+| Dashboard UI (`apps/start`) | Open `$DASHBOARD_URL` with the Playwright MCP if you have one (`browser_*` tools; the local HTTPS certificate is self-signed, ignore that), log in with `.seed.json`, use the feature, **take a screenshot** (`browser_take_screenshot`; you get the image back — look at it) | `bunx vitest run` in `apps/start`, then add/adjust a spec in `apps/start/e2e/` and `bun run e2e` |
+| tRPC procedure / REST route (`packages/core`) | Call it (recipes below) with seeded ids and check the JSON; for auth changes, try the wrong role too | `bun test --isolate` in `packages/core` for that module |
+| ClickHouse query / chart / overview | Run old and new against the seeded data and diff results; check the numbers on the dashboard match a manual query | `packages/core` tests for the module; `bun run --filter @openpanel/db test` if you touched `packages/db` |
+| Ingest / worker / buffers / sessions | `bun run send journey --project acme-shop` (live events through Kafka → worker → ClickHouse), then query `events`/`sessions`/`profiles` for that session id | `packages/core` ingest + buffer tests, `apps/api/e2e/` for session lifecycle |
+| SDK (`packages/sdks/*`) | `/sdk-testbed`: drive `apps/testbed` in a real browser against *your* API and read the rows in ClickHouse (`bun run --filter @openpanel/testbed e2e`); extend the spec for new behaviour | `bun run --filter @openpanel/web test`, `bun run --filter "./packages/sdks/*" typecheck`; a release goes through the SDKs workflow (`.github/workflows/sdks.yml`) |
+| MCP tools (`packages/core/src/modules/mcp`) | Call the product's MCP against *your* API and data: as the `openpanel` MCP server if one is configured for you, else over HTTP (`.seed.json` → `mcp.url`, recipe below); compare its answer with a direct query | `packages/core` mcp tests |
+| Schema / migration | `bun run --filter @openpanel/db migrate:deploy` on your isolated database, then `bun run seed --reset` and the seed tests (`bun run --filter @openpanel/seed test`) | `bun run typecheck` |
+| Anything shared (`packages/shared`, `packages/db`, config, deps) | — | `bun run typecheck` and `bun run test` in full |
+
+Always before you finish: `bun run typecheck`. Do not run formatter or auto-fix commands. Upstream originally recommended `npx ultracite fix <files you changed>`
+(the repo is formatted and safe-fixed as of 2026-09-21, so a bare `bun run fix` is also
+fine; `bun run check` still reports a few hundred lint errors that need judgment, so only
+the files you touched have to come out clean). Report what you ran and what you saw;
+a screenshot or a query result is evidence, "should work" is not.
+
+Sending real events (`bun run send`, uses the seeded clients and `$API_URL`):
 
 ```bash
-# Development
-pnpm dev                    # Run all services (api, worker, dashboard) in parallel
-pnpm dev:public             # Run public/docs site only
-pnpm dock:up / dock:down    # Start/stop Docker (PostgreSQL, Redis, ClickHouse)
-
-# Code quality
-pnpm check                  # Lint check (Biome via Ultracite)
-pnpm fix                    # Auto-fix lint/format issues
-pnpm typecheck              # Typecheck all packages
-
-# Testing
-pnpm test                   # Run all tests (vitest)
-pnpm vitest run <path>      # Run a single test file
-# Workspace: packages/* and apps/* (excluding apps/start)
-
-# Database
-pnpm codegen                # Generate Prisma types + geo data
-pnpm migrate                # Run Prisma migrations (dev)
-pnpm migrate:deploy         # Deploy migrations (production - never run this)
-
-# Docker utilities
-pnpm dock:ch                # ClickHouse CLI
-pnpm dock:redis             # Redis CLI
+bun run send journey --project acme-shop --sessions 2   # replay a generated journey live
+bun run send track purchase --project acme-shop --path /order/1 --prop value=99 --prop payment=card --revenue 99
+bun run send identify usr_123 --project acme-saas --email a@b.co --first-name Ada --prop plan=pro
 ```
 
-## Architecture
+Request recipes (ids and secrets from `.seed.json`):
 
-### Apps
+```bash
+# Track through the real pipeline
+curl -sS -X POST "$API_URL/track" \
+  -H 'content-type: application/json' \
+  -H "openpanel-client-id: $CLIENT_ID" -H "openpanel-client-secret: $CLIENT_SECRET" \
+  -H 'user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0 Safari/537.36' \
+  -H 'x-client-ip: 81.2.69.142' \
+  -d '{"type":"track","payload":{"name":"screen_view","properties":{"__path":"/pricing"}}}'
 
-| App | Stack | Port | Purpose |
-|-----|-------|------|---------|
-| `apps/api` | Fastify + tRPC | 3333 | REST/RPC API server |
-| `apps/start` | TanStack Start (Vite + React 19) | 3000 | Dashboard SPA |
-| `apps/public` | Next.js 16 + Fumadocs | - | Marketing/docs site |
-| `apps/worker` | Express + BullMQ | 9999 | Background job processor |
+# Management API (root client)
+curl -sS "$API_URL/manage/projects" -H "openpanel-client-id: $ROOT_ID" -H "openpanel-client-secret: $ROOT_SECRET"
 
-### Key Packages
+# tRPC as the seeded user: sign in, keep the `session` cookie, call any procedure
+curl -sS -c cookies.txt -X POST "$API_URL/trpc/auth.signInEmail" -H 'content-type: application/json' \
+  -d '{"json":{"email":"admin@openpanel.local","password":"openpanel"}}'
+curl -sS -b cookies.txt "$API_URL/trpc/organization.list"
 
-| Package | Purpose |
-|---------|---------|
-| `packages/db` | Prisma ORM (PostgreSQL) + ClickHouse client |
-| `packages/trpc` | tRPC router definitions, context, middleware |
-| `packages/auth` | Authentication (Arctic OAuth, Oslo sessions, argon2) |
-| `packages/queue` | BullMQ + GroupMQ job queue definitions |
-| `packages/redis` | Redis client + LRU caching |
-| `packages/validation` | Zod schemas shared across apps |
-| `packages/common` | Shared utilities (date-fns, ua-parser, nanoid) |
-| `packages/email` | React Email templates via Resend |
-| `packages/sdks/*` | Client SDKs (web, react, next, express, react-native, etc.) |
+# The product's MCP (streamable HTTP; url with token is `.seed.json` → mcp.url)
+curl -sS -X POST "$MCP_URL" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
 
-### Data Flow
+Payload shapes for `/track` are in `packages/core/src/modules/ingest/ingest.constants.ts`.
+`apps/api/e2e/` is an HTTP harness for session-lifecycle stress tests.
 
-1. **Event ingestion**: Client SDKs → `apps/api` (track routes) → Redis queue
-2. **Processing**: `apps/worker` picks up jobs from BullMQ, batches events into ClickHouse
-3. **Dashboard queries**: `apps/start` → tRPC → `apps/api` → ClickHouse (analytics) / PostgreSQL (config)
-4. **Real-time**: WebSocket via Fastify, pub/sub via Redis
+### Splitting verification across sub-agents
 
-### Three-Database Strategy
+Default: verify your own change yourself; it is small and you have the context. Spawn
+sub-agents only when the change touches several surfaces at once (API + dashboard + MCP,
+or a query used in many reports) — then one sub-agent per surface, in parallel, each with a
+concrete checklist ("open X, do Y, expect Z; report the numbers/screenshot"). They share
+your worktree and databases, so they must not migrate, reseed or restart processes; only
+you do that, before they start. Merge their reports into yours; do not forward them raw.
 
-- **PostgreSQL**: Relational data (users, orgs, projects, dashboards). Managed by Prisma.
-- **ClickHouse**: Analytics event storage (OLAP). High-volume reads/writes.
-- **Redis**: Caching, job queues (BullMQ), rate limiting, pub/sub.
+## How to find things
 
-### Dashboard (apps/start)
+- A backend module is `packages/core/src/modules/<name>/` with `<name>.rpc.ts`
+  (tRPC), `.routes.ts` (REST), `.jobs.ts` (BullMQ), `.service.ts`, `.constants.ts`
+  (zod schemas + constants, safe to import from the frontend). `Cmd+P report.service`.
+- Dashboard routes: `apps/start/src/routes/` (TanStack file routing); modals in
+  `src/modals/`; tRPC client in `src/integrations/tanstack-query/`.
+- ClickHouse queries use the `sql` tag from `@openpanel/db` (`packages/db/src/clickhouse/sql.ts`).
+  Table names: `packages/db/src/clickhouse/client.ts` (`TABLE_NAMES`). Schema: the
+  numbered files in `packages/db/src/code-migrations/`; a flat copy is `test/clickhouse-schema.sql`.
+- Env schema: `apps/api/src/config/env.ts`. Auth: `packages/core/src/modules/auth/`.
+- The write path (what ends up in ClickHouse): `packages/core/src/modules/event/event.service.ts`
+  (`createEvent`), `packages/core/src/buffers/session-buffer.ts`, `profile-buffer.ts`.
 
-Uses TanStack Router with file-based routing (`src/routes/`). State management via Redux Toolkit. UI built on Radix primitives + Tailwind v4. Charts via Recharts. Modals in `src/modals/`.
+## ClickHouse
 
-### API (apps/api)
+Local is a single node; production is sharded (2 shards × 2 replicas, `Distributed`
+tables). A plain `IN (subquery)` on a distributed table silently returns per-shard
+results — use `GLOBAL IN` or a join. Never commit ClickHouse SQL you have not run
+against your worktree's database; when replacing a query, diff old and new results
+on the same data.
 
-Fastify server with tRPC integration. Route files in `src/routes/`. Hooks for IP extraction, request logging, timestamps. Built with `tsdown`.
----
+## Migrations
 
-## Core Principles
+The api starts serving the moment its container starts; only Prisma runs before it.
+ClickHouse code migrations run while it serves, always all pending ones, always in
+file order:
 
-Write code that is **accessible, performant, type-safe, and maintainable**. Focus on clarity and explicit intent over brevity.
+- With `AUTOMATIC_MIGRATIONS=true` (self-hosted installs) the api applies them itself
+  once it is listening, one process at a time (`startCodeMigrations` in
+  `packages/core/src/modules/code-migration/`).
+- Without it (cloud), the operator runs `migrate:deploy` (or
+  `bun ./scripts/migrate-code.ts` in `packages/db`) against the running deployment.
+  A file name as argument runs just that one.
 
-### Type Safety & Explicitness
+So until every migration has landed, the new code runs against the old schema, and a
+long data move holds back every migration numbered after it. Write migrations so that:
 
-- Use explicit types for function parameters and return values when they enhance clarity
-- Prefer `unknown` over `any` when the type is genuinely unknown
-- Use const assertions (`as const`) for immutable values and literal types
-- Leverage TypeScript's type narrowing instead of type assertions
-- Use meaningful variable names instead of magic numbers - extract constants with descriptive names
+- each one is safe to rerun from any point: a process can die mid-way and another one
+  resumes it, and a failed one is retried (`IF NOT EXISTS`, `IF EXISTS`, check before
+  you swap);
+- a data move stays correct while ingestion and the dashboard read and write the
+  table. If the write path reads the table back (the profile buffer does), copy before
+  you swap; otherwise swap first and copy after (`28-sessions-sort-key-id.ts`);
+- a schema change the new code needs comes before a long data move in the same
+  release, so it lands in seconds rather than after the copy.
 
-### Modern JavaScript/TypeScript
+## Code style
 
-- Use arrow functions for callbacks and short functions
-- Prefer `for...of` loops over `.forEach()` and indexed `for` loops
-- Use optional chaining (`?.`) and nullish coalescing (`??`) for safer property access
-- Prefer template literals over string concatenation
-- Use destructuring for object and array assignments
-- Use `const` by default, `let` only when reassignment is needed, never `var`
+Formatting and linting is ultracite (Biome 2). Do not hand-format against it and do not
+disable rules to make a check pass. Generated and vendored files are excluded in
+`biome.json`; add to that list rather than reformatting build output.
 
-### Async & Promises
+- Constants over magic numbers: named, at the top of the file or in the module's
+  `<name>.constants.ts`.
+- Names reveal purpose; no abbreviations unless universal.
+- Comments say *why*, briefly. Never narrate what the code does. If a function needs
+  a comment to explain what it does, split it. A comment that restates a rule from
+  this file, cites a document the repo does not contain, records where the code used
+  to live, or refers to V1 carries no knowledge — see `.claude/skills/clean-code`.
+- Single responsibility, early returns, no nested ternaries, extract conditions into
+  named booleans.
+- DRY at the narrowest level that fits: the module first, `packages/core/src/shared/`
+  when several backend modules need it, a dedicated package when the frontend or SDKs
+  need it too. Do not invent a cross-module abstraction for two call sites.
+- `unknown` over `any`; `as const`; narrowing over assertions; `for…of` over `forEach`.
+- React: function components, hooks at top level, `key` from ids, ref as a prop
+  (React 19), semantic elements with labels and keyboard handlers.
+- No `console.log` / `debugger` left behind. Throw `Error` objects.
 
-- Always `await` promises in async functions - don't forget to use the return value
-- Use `async/await` syntax instead of promise chains for better readability
-- Handle errors appropriately in async code with try-catch blocks
-- Don't use async functions as Promise executors
+Leave the code you touch cleaner than you found it — inside the task's scope only.
+Do not refactor, upgrade dependencies or fix unrelated things you notice; mention
+them instead.
 
-### React & JSX
+## Git
 
-- Use function components over class components
-- Call hooks at the top level only, never conditionally
-- Specify all dependencies in hook dependency arrays correctly
-- Use the `key` prop for elements in iterables (prefer unique IDs over array indices)
-- Nest children between opening and closing tags instead of passing as props
-- Don't define components inside other components
-- Use semantic HTML and ARIA attributes for accessibility:
-  - Provide meaningful alt text for images
-  - Use proper heading hierarchy
-  - Add labels for form inputs
-  - Include keyboard event handlers alongside mouse events
-  - Use semantic elements (`<button>`, `<nav>`, etc.) instead of divs with roles
+One branch per worktree, created from `rewrite/v2`. Commit when a step is done and
+verified, with a message that says what and why. Never push, never add
+remotes, never rewrite history that is not yours. `WORKTREE.md`, `.seed.json` and
+`.worktree-*` are gitignored — keep them that way.
 
-### Error Handling & Debugging
+### Commit messages
 
-- Remove `console.log`, `debugger`, and `alert` statements from production code
-- Throw `Error` objects with descriptive messages, not strings or other values
-- Use `try-catch` blocks meaningfully - don't catch errors just to rethrow them
-- Prefer early returns over nested conditionals for error cases
+Every push to `main` is versioned from its commit messages, and the release
+notes self-hosters read are written from them (`tooling/release`). So a commit
+message is also a changelog entry and a version decision. The same rules apply
+to PR titles, which become the commit on a squash merge.
 
-### Code Organization
+```
+<type>(<scope>): <what changed, from the user's side>
 
-- Keep functions focused and under reasonable cognitive complexity limits
-- Extract complex conditions into well-named boolean variables
-- Use early returns to reduce nesting
-- Prefer simple conditionals over nested ternary operators
-- Group related code together and separate concerns
+<why, and what it means for someone running OpenPanel>
+```
 
-### Security
+- **type** decides the version bump:
+  - `feat` — something users can do that they could not before. Bumps the minor
+    version (3.1.4 → 3.2.0), so use it only for real new capability.
+  - `fix` — a bug users could hit. `perf`, `refactor`, `docs`, `test`, `ci`,
+    `chore` for the rest. All of these are a patch (3.1.4 → 3.1.5).
+- **scope** is the area: `api`, `dashboard`, `ingest`, `self-hosting`, `sdk`, …
+  Optional, but it helps the notes group changes.
+- **Subject**: imperative, lower case, no trailing period, under ~72 characters.
+  Say what changed for a user ("funnels can break down by cohort"), not which
+  file was edited.
+- **Body**: why, in plain sentences. If the change affects a self-hosted
+  install, say so explicitly: a new or renamed environment variable, a compose
+  or migration change, a removed feature, anything someone must do when they
+  upgrade. That is what the release notes' "Upgrade notes" are built from; add
+  the matching `openpanel doctor` check in the same change (`self-hosting/cli`).
+- One logical change per commit. No "WIP", "fixes", or "address review".
+- A commit that only touches `apps/public` (the marketing site) never bumps
+  the version and is left out of the release notes
+  (`tooling/release/src/release-scope.ts`). Keep site changes in their own
+  commits and PRs so they stay out of the product's releases.
 
-- Add `rel="noopener"` when using `target="_blank"` on links
-- Avoid `dangerouslySetInnerHTML` unless absolutely necessary
-- Don't use `eval()` or assign directly to `document.cookie`
-- Validate and sanitize user input
+**Agents never mark a commit as breaking.** Do not write `!` after the type
+(`feat!:`), a `BREAKING CHANGE:` footer, or `[major]`, even when the change
+does break something. A new major version is the maintainer's release
+decision, not a side effect of one commit (the version tooling ignores the
+first two anyway). Describe the breakage in the body instead, and point it out
+in your summary so the maintainer can decide. Agents also do not use the other
+CI markers: `[minor]` (let `feat` decide) and `[release now]` (skips the
+merge debounce).
 
-### Performance
-
-- Avoid spread syntax in accumulators within loops
-- Use top-level regex literals instead of creating them in loops
-- Prefer specific imports over namespace imports
-- Avoid barrel files (index files that re-export everything)
-- Use proper image components (e.g., Next.js `<Image>`) over `<img>` tags
-
-### Framework-Specific Guidance
-
-**Next.js:**
-- Use Next.js `<Image>` component for images
-- Use `next/head` or App Router metadata API for head elements
-- Use Server Components for async data fetching instead of async Client Components
-
-**React 19+:**
-- Use ref as a prop instead of `React.forwardRef`
-
-**Solid/Svelte/Vue/Qwik:**
-- Use `class` and `for` attributes (not `className` or `htmlFor`)

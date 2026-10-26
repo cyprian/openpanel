@@ -1,12 +1,15 @@
-import type { IServiceDashboards } from '@openpanel/db';
+const REPORT_SHORTCUT_KEY = 'i';
+import { ProjectLink } from '@/components/links';
+import { useAppParams } from '@/hooks/use-app-params';
+import type { IServiceDashboards } from '@openpanel/core';
 import { useNavigate } from '@tanstack/react-router';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BellIcon,
+  ChartLineIcon,
   WorkflowIcon,
   BookOpenIcon,
   Building2Icon,
-  ChartLineIcon,
   ChevronDownIcon,
   CogIcon,
   GanttChartIcon,
@@ -27,15 +30,15 @@ import {
   WallpaperIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { SidebarLink } from './sidebar-link';
+import { SidebarLink, SidebarIcon, sidebarItemClassName } from './sidebar-link';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
-import { useChatState } from '@/components/chat/chat-context';
-import { SidebarChatComposer } from '@/components/chat/sidebar-chat-composer';
+import { useChatLaunch } from '@/components/chat/chat-launch';
+
 import { pushModal } from '@/modals';
 import { cn } from '@/utils/cn';
 
@@ -51,7 +54,7 @@ export default function SidebarProjectMenu({
   if (isMlProject) {
     return (
       <>
-        <SidebarChatComposer />
+        <SidebarChatButton />
         <div className="mb-2 font-medium text-muted-foreground text-sm">
           Experiments
         </div>
@@ -86,7 +89,7 @@ export default function SidebarProjectMenu({
 
   return (
     <>
-      <SidebarChatComposer />
+      <SidebarChatButton />
       <div className="mb-2 font-medium text-muted-foreground text-sm">
         Analytics
       </div>
@@ -138,7 +141,7 @@ export default function SidebarProjectMenu({
 
 export function ActionCTAButton() {
   const navigate = useNavigate();
-  const { openChatForContext } = useChatState();
+  const launchChat = useChatLaunch();
 
   const ACTIONS = [
     {
@@ -158,7 +161,7 @@ export function ActionCTAButton() {
     {
       label: 'Ask AI',
       icon: SparklesIcon,
-      onClick: () => openChatForContext(),
+      onClick: () => launchChat(),
     },
     {
       label: 'Create dashboard',
@@ -243,5 +246,60 @@ export function ActionCTAButton() {
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+function isShortcut(event: KeyboardEvent, key: string) {
+  return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === key;
+}
+
+function SidebarKbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="rounded border border-border bg-def-200 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+      {children}
+    </kbd>
+  );
+}
+
+function SidebarReportLink() {
+  const navigate = useNavigate();
+  const { organizationId, projectId } = useAppParams();
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!isShortcut(event, REPORT_SHORTCUT_KEY)) {
+        return;
+      }
+      event.preventDefault();
+      navigate({
+        to: '/$organizationId/$projectId/reports',
+        params: { organizationId, projectId },
+      });
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [navigate, organizationId, projectId]);
+
+  return (
+    <ProjectLink className={sidebarItemClassName} href="/reports">
+      <SidebarIcon icon={ChartLineIcon} />
+      <div className="flex-1 truncate">Report</div>
+      <SidebarKbd>⌘I</SidebarKbd>
+    </ProjectLink>
+  );
+}
+
+function SidebarChatButton() {
+  const launchChat = useChatLaunch();
+  return (
+    <button
+      className={cn(sidebarItemClassName, 'w-full text-left')}
+      onClick={() => launchChat()}
+      type="button"
+    >
+      <SidebarIcon icon={SparklesIcon} />
+      <div className="flex-1 truncate">Chat</div>
+      <SidebarKbd>⌘J</SidebarKbd>
+    </button>
   );
 }

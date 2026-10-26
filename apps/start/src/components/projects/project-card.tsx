@@ -3,7 +3,7 @@ import { useTRPC } from '@/integrations/trpc/react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 
-import type { IServiceProject } from '@openpanel/db';
+import type { IServiceProject } from '@openpanel/core';
 
 import { cn } from '@/utils/cn';
 import { formatDistanceToNow } from 'date-fns';
@@ -168,7 +168,7 @@ function ProjectChartOuter({ id }: { id: string }) {
 
   return (
     <FadeIn className="h-full w-full">
-      <ProjectChart data={data?.chart || []} color={'blue'} />
+      <ProjectChart data={data?.chart || []} />
     </FadeIn>
   );
 }

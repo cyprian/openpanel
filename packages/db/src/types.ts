@@ -1,19 +1,21 @@
-import type {
-  CohortDefinition,
-  IImportConfig,
-  IProjectAccessGrant,
-  IIntegrationConfig,
-  INotificationRuleConfig,
-  IProjectFilters,
-  IWidgetOptions,
-  InsightPayload,
-} from '@openpanel/validation';
+// Type-only `db -> core` edge: `import type` creates no runtime cycle.
 import type {
   IClickhouseBotEvent,
   IClickhouseEvent,
-} from './services/event.service';
-import type { INotificationPayload } from './services/notification.service';
-import type { IClickhouseProfile } from './services/profile.service';
+  IClickhouseProfile,
+  INotificationPayload,
+} from '@openpanel/core';
+import type { CohortDefinition } from '@openpanel/core/modules/cohort/cohort.constants';
+import type { IImportConfig } from '@openpanel/core/modules/import/import.constants';
+import type { InsightPayload } from '@openpanel/core/modules/insight/insight.constants';
+import type { IIntegrationConfig } from '@openpanel/core/modules/integration/integration.constants';
+import type { INotificationRuleConfig } from '@openpanel/core/modules/notification/notification.constants';
+import type { IProjectAccessGrant } from '@openpanel/core/modules/organization/organization.constants';
+import type { IProjectFilters } from '@openpanel/core/modules/project/project.constants';
+import type {
+  ICustomEventItem,
+  IWidgetOptions,
+} from '@openpanel/core/modules/report/report.constants';
 
 declare global {
   namespace PrismaJson {
@@ -29,18 +31,12 @@ declare global {
     type IPrismaClickhouseProfile = IClickhouseProfile;
     type IPrismaClickhouseBotEvent = IClickhouseBotEvent;
     type IPrismaCohortDefinition = CohortDefinition;
-    type IPrismaMlRunConfig = Record<string, unknown>;
-    type IPrismaMlRunMetadata = Record<string, unknown>;
-    type IPrismaMlRunSummary = Record<string, unknown>;
-    type IPrismaMlImageMetadata = Record<string, unknown>;
-    type IPrismaMlEvaluationMetrics = Record<string, unknown>;
-    type IPrismaMlEvaluationMetadata = Record<string, unknown>;
-    // Each ChatMessage row stores one Better Agent `ConversationItem`
-    // (message, tool call, or tool result) as JSON. Typed as `unknown[]`
-    // here to avoid pulling `@better-agent/core` into @openpanel/db's
-    // dependency graph; the real shape is narrowed at the API boundary
-    // in apps/api/src/agents/persistence.ts.
+    type IPrismaCustomEventItems = ICustomEventItem[];
+    // One ChatMessage row is one AI SDK `UIMessage`: `parts` is its parts
+    // array. Typed loosely so `ai` stays out of @openpanel/db; the assistant
+    // module narrows it.
     type IPrismaUIMessageParts = unknown[];
+    type IPrismaChatMessageMetadata = Record<string, unknown>;
     type IPrismaSubscriptionStatus =
       | 'incomplete'
       | 'incomplete_expired'
@@ -66,7 +62,7 @@ declare global {
     };
     // Steps of the wind-down sequence, in order. The column stores the last
     // step whose email was sent; `blocked` and `final_warning` also mean
-    // ingestion is rejected. See apps/worker/src/jobs/cron.wind-down.ts.
+    // ingestion is rejected.
     type IPrismaWindDownStep =
       | 'expired_notice'
       | 'stopping_soon'

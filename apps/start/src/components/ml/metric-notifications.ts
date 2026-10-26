@@ -1,4 +1,4 @@
-import type { zCreateNotificationRule } from '@openpanel/validation';
+import type { zCreateNotificationRule } from '@openpanel/core/modules/notification/notification.constants';
 import type { z } from 'zod';
 import type { RouterOutputs } from '@/trpc/client';
 

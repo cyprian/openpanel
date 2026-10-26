@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { zOnboardingProject } from '@openpanel/validation';
+import { zOnboardingProject } from '@openpanel/core/modules/onboarding/onboarding.constants';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -22,7 +22,7 @@ import { InputWithLabel, WithLabel } from '@/components/forms/input-with-label';
 import TagInput from '@/components/forms/tag-input';
 import { Button } from '@/components/ui/button';
 import { useAppParams } from '@/hooks/use-app-params';
-import { ONBOARDING_SECRET_KEY } from '@/hooks/use-client-secret';
+import { rememberOnboardingKeys } from '@/hooks/use-client-secret';
 import { handleError, useTRPC } from '@/integrations/trpc/react';
 import { cn } from '@/utils/cn';
 
@@ -175,7 +175,7 @@ export default function AddProject() {
                   const secret = mutation.data.client?.secret;
                   if (secret) {
                     try {
-                      sessionStorage.setItem(ONBOARDING_SECRET_KEY, secret);
+                      rememberOnboardingKeys(mutation.data.id, {clientSecret:secret});
                     } catch {
                       // Connect shows the secret-already-shown notice if storage is unavailable.
                     }

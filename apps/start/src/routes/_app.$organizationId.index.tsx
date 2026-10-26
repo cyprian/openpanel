@@ -1,4 +1,4 @@
-import { FullPageEmptyState } from '@/components/full-page-empty-state';
+import { EmptyState } from '@/components/empty-state';
 import FullPageLoadingState from '@/components/full-page-loading-state';
 import { LazyComponent } from '@/components/lazy-component';
 import { DiskUsage } from '@/components/organization/disk-usage';
@@ -54,7 +54,7 @@ function OrganizationPage() {
     return (
       <div className="container p-8">
         <DiskUsage organizationId={organizationId} />
-        <FullPageEmptyState
+        <EmptyState
           title="No projects found"
           description={
             isAdmin
@@ -68,7 +68,7 @@ function OrganizationPage() {
               Create project
             </Button>
           )}
-        </FullPageEmptyState>
+        </EmptyState>
       </div>
     );
   }

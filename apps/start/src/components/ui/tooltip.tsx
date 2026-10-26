@@ -1,6 +1,6 @@
-import { cn } from '@/utils/cn';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import * as React from 'react';
+import { cn } from '@/utils/cn';
 
 const TooltipProvider = TooltipPrimitive.Provider;
 
@@ -17,21 +17,22 @@ const TooltipContent = React.forwardRef<
 >(({ className, sideOffset = 4, disabled, ...props }, ref) =>
   disabled ? null : (
     <TooltipPrimitive.Content
+      className={cn(
+        'fade-in-0 zoom-in-95 data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 animate-in rounded-md border bg-background p-4 py-2.5 data-[state=closed]:animate-out',
+        className
+      )}
       ref={ref}
       sideOffset={sideOffset}
-      className={cn(
-        'z-50 rounded-md border bg-background p-4 py-2.5 animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
-        className,
-      )}
       {...props}
     />
-  ),
+  )
 );
 TooltipContent.displayName = TooltipPrimitive.Content.displayName;
 
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };
 
 interface TooltiperProps {
+  avoidCollisions?: boolean;
   asChild?: boolean;
   content: React.ReactNode;
   children: React.ReactNode;
@@ -42,7 +43,6 @@ interface TooltiperProps {
   align?: 'start' | 'center' | 'end';
   delayDuration?: number;
   sideOffset?: number;
-  avoidCollisions?: boolean;
   disabled?: boolean;
 }
 export function Tooltiper({
@@ -55,11 +55,13 @@ export function Tooltiper({
   side,
   delayDuration = 0,
   sideOffset = 10,
-  avoidCollisions,
   disabled = false,
   align,
+  avoidCollisions,
 }: TooltiperProps) {
-  if (disabled) return children;
+  if (disabled) {
+    return children;
+  }
   return (
     <Tooltip delayDuration={delayDuration}>
       <TooltipTrigger
@@ -73,10 +75,10 @@ export function Tooltiper({
       <TooltipPortal>
         <TooltipContent
           avoidCollisions={avoidCollisions}
-          sideOffset={sideOffset}
-          side={side}
-          className={tooltipClassName}
           align={align}
+          className={tooltipClassName}
+          side={side}
+          sideOffset={sideOffset}
         >
           {content}
         </TooltipContent>

@@ -21,7 +21,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { handleErrorToastOptions, useTRPC } from '@/integrations/trpc/react';
 import { showConfirm } from '@/modals';
-import type { IMlRunStatus } from '@openpanel/validation';
+import type { IMlRunStatus } from '@openpanel/core/modules/ml/ml.constants';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDownIcon,

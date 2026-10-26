@@ -1,13 +1,20 @@
-import path from 'node:path';
+import * as path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
+/**
+ * `apps/start` keeps vitest and its own `vitest ^3.0.5` devDependency. This
+ * file exists so it keeps it on its own terms: without a vitest config,
+ * vitest loads `vite.config.ts`, whose Cloudflare / TanStack Start / Sentry
+ * plugin chain is a dev-server and build pipeline that a unit test has no use
+ * for.
+ */
 export default defineConfig({
   resolve: {
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: {
+      '@': path.resolve(import.meta.dirname, 'src'),
+    },
   },
-  esbuild: { jsx: 'automatic' },
   test: {
-    environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
   },
 });

@@ -1,135 +1,34 @@
 #!/bin/bash
 set -euo pipefail
-
-SELF_HOSTING_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_DIR="$(cd "$SELF_HOSTING_DIR/.." && pwd)"
-
-cd "$REPO_DIR"
-git pull
-
-generate_package_registry_token() {
-  if command -v openssl >/dev/null 2>&1; then
-    openssl rand -hex 32
-    return
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
+git pull --ff-only
+cd self-hosting
+if ! grep -q 'eyepic/openpanel-api:3' docker-compose.yml; then
+  echo 'The v2→v3 transition requires the queue drain, database rehearsal, and rollback procedure in UPSTREAM_V3_MIGRATION.md.' >&2
+  echo 'Generate configuration previews first: python3 self-hosting/prepare-fork-upgrade.py (from the repository root).' >&2
+  exit 1
+fi
+revision="$(git rev-parse --short=12 HEAD)"
+cd "$ROOT_DIR"
+docker build -f apps/api/Dockerfile -t "eyepic/openpanel-api:$revision" -t eyepic/openpanel-api:3 .
+docker build -f apps/start/Dockerfile -t "eyepic/openpanel-dashboard:$revision" -t eyepic/openpanel-dashboard:3 .
+cd self-hosting
+docker compose up -d op-db op-kv op-ch op-rp
+docker compose up -d --force-recreate --no-deps op-api
+# Do not restart workers against a failed or still-migrating API.
+api_ready=false
+for attempt in {1..120}; do
+  if docker compose exec -T op-api curl -fsS http://localhost:3000/healthcheck >/dev/null; then
+    api_ready=true
+    break
   fi
-
-  LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 64
-}
-
-PACKAGE_REGISTRY_TOKEN=""
-if [ -f "$SELF_HOSTING_DIR/.env" ]; then
-  if ! grep -q '^PACKAGE_REGISTRY_TOKEN=' "$SELF_HOSTING_DIR/.env"; then
-    PACKAGE_REGISTRY_TOKEN="$(generate_package_registry_token)"
-    echo "Adding PACKAGE_REGISTRY_TOKEN to .env"
-    printf '\nPACKAGE_REGISTRY_TOKEN="%s"\n' "$PACKAGE_REGISTRY_TOKEN" >> "$SELF_HOSTING_DIR/.env"
-  else
-    PACKAGE_REGISTRY_TOKEN="$(
-      grep '^PACKAGE_REGISTRY_TOKEN=' "$SELF_HOSTING_DIR/.env" |
-        tail -n 1 |
-        cut -d '=' -f 2- |
-        sed -e 's/^"//' -e 's/"$//'
-    )"
-  fi
+  sleep 5
+done
+if [[ "$api_ready" != true ]]; then
+  echo 'API did not become healthy; inspect docker compose logs op-api before continuing.' >&2
+  exit 1
 fi
-
-if [ -f "$SELF_HOSTING_DIR/caddy/Caddyfile" ] &&
-  { ! grep -q "handle /ml\\*" "$SELF_HOSTING_DIR/caddy/Caddyfile" ||
-    ! grep -q "handle /packages\\*" "$SELF_HOSTING_DIR/caddy/Caddyfile"; }; then
-  echo "Adding API passthrough routes to Caddyfile"
-  HAS_ML=0
-  HAS_PACKAGES=0
-  grep -q "handle /ml\\*" "$SELF_HOSTING_DIR/caddy/Caddyfile" && HAS_ML=1
-  grep -q "handle /packages\\*" "$SELF_HOSTING_DIR/caddy/Caddyfile" && HAS_PACKAGES=1
-  awk '
-    { print }
-    $0 ~ /handle_path \/api\*/ { in_api = 1 }
-    in_api && $0 ~ /^[[:space:]]*}[[:space:]]*$/ {
-      if (has_ml == "0") {
-        print ""
-        print "    handle /ml* {"
-        print "        reverse_proxy op-api:3000"
-        print "    }"
-      }
-      if (has_packages == "0") {
-        print ""
-        print "    handle /packages* {"
-        print "        reverse_proxy op-api:3000"
-        print "    }"
-      }
-      in_api = 0
-    }
-  ' has_ml="$HAS_ML" has_packages="$HAS_PACKAGES" \
-    "$SELF_HOSTING_DIR/caddy/Caddyfile" > "$SELF_HOSTING_DIR/caddy/Caddyfile.tmp"
-  mv "$SELF_HOSTING_DIR/caddy/Caddyfile.tmp" "$SELF_HOSTING_DIR/caddy/Caddyfile"
-fi
-
-if [ -f "$SELF_HOSTING_DIR/docker-compose.yml" ] &&
-  ! grep -q "op-ml-storage" "$SELF_HOSTING_DIR/docker-compose.yml"; then
-  echo "Adding persistent ML storage volume to docker-compose.yml"
-  awk '
-    /^  op-api:/ { in_api = 1 }
-    in_api && /^    command:/ {
-      print "    volumes:"
-      print "      - op-ml-storage:/var/lib/openpanel/ml"
-      in_api = 0
-    }
-    { print }
-  ' "$SELF_HOSTING_DIR/docker-compose.yml" > "$SELF_HOSTING_DIR/docker-compose.yml.tmp"
-  mv "$SELF_HOSTING_DIR/docker-compose.yml.tmp" "$SELF_HOSTING_DIR/docker-compose.yml"
-  cat >> "$SELF_HOSTING_DIR/docker-compose.yml" <<'EOF'
-  op-ml-storage:
-    driver: local
-EOF
-fi
-
-if [ -f "$SELF_HOSTING_DIR/docker-compose.yml" ] &&
-  ! grep -q "op-package-registry-storage" "$SELF_HOSTING_DIR/docker-compose.yml"; then
-  echo "Adding persistent package registry storage volume to docker-compose.yml"
-  awk '
-    /^  op-api:/ { in_api = 1 }
-    in_api && /^[[:space:]]*- op-ml-storage:\/var\/lib\/openpanel\/ml/ {
-      print
-      print "      - op-package-registry-storage:/var/lib/openpanel/packages"
-      next
-    }
-    { print }
-  ' "$SELF_HOSTING_DIR/docker-compose.yml" > "$SELF_HOSTING_DIR/docker-compose.yml.tmp"
-  mv "$SELF_HOSTING_DIR/docker-compose.yml.tmp" "$SELF_HOSTING_DIR/docker-compose.yml"
-  cat >> "$SELF_HOSTING_DIR/docker-compose.yml" <<'EOF'
-  op-package-registry-storage:
-    driver: local
-EOF
-fi
-
-echo "Building OpenPanel images from local source"
-docker build -f apps/api/Dockerfile -t lindesvard/openpanel-api:2 .
-docker build -f apps/worker/Dockerfile -t lindesvard/openpanel-worker:2 .
-docker build -f apps/start/Dockerfile -t lindesvard/openpanel-dashboard:2 .
-
-cd "$SELF_HOSTING_DIR"
-
-echo "Pulling infrastructure images"
-docker compose pull op-proxy op-db op-kv op-ch
-
-echo "Updating services"
-docker compose up -d --remove-orphans --force-recreate op-api op-worker op-dashboard
-docker compose up -d --remove-orphans
-docker compose up -d --no-deps --force-recreate op-proxy
-
-if [ -n "$PACKAGE_REGISTRY_TOKEN" ]; then
-  cat <<EOF
-
-Package registry is available after the API and proxy finish restarting:
-  https://$(
-    grep '^DASHBOARD_URL=' "$SELF_HOSTING_DIR/.env" |
-      tail -n 1 |
-      cut -d '=' -f 2- |
-      sed -e 's/^"//' -e 's/"$//' -e 's#^https\?://##'
-  )/packages/simple
-
-Set this GitHub Actions secret in cyprian/openpanel-python-ml:
-  OPENPANEL_PACKAGE_REGISTRY_TOKEN=$PACKAGE_REGISTRY_TOKEN
-EOF
-fi
-
-echo "Done"
+docker compose up -d --force-recreate --no-deps op-dashboard op-worker
+# Existing ML/package mounts, credential values, and replica counts come from the reviewed compose/env files.
+echo "Updated source-built application images to $revision"

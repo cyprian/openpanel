@@ -12,8 +12,8 @@ import {
   OverviewFilterButton,
   OverviewFiltersButtons,
 } from '@/components/overview/filters/overview-filters-buttons';
-import { OverviewAICommand } from '@/components/overview/overview-ai-command';
 import { LiveCounter } from '@/components/overview/live-counter';
+import { OverviewAICommand } from '@/components/overview/overview-ai-command';
 import OverviewInsights from '@/components/overview/overview-insights';
 import { OverviewInterval } from '@/components/overview/overview-interval';
 import OverviewMetrics from '@/components/overview/overview-metrics';
@@ -76,7 +76,7 @@ function AnalyticsProjectOverview({ projectId }: { projectId: string }) {
               <OverviewShare projectId={projectId} />
             </div>
           </div>
-          <OverviewFiltersButtons />
+          <OverviewFiltersButtons filterModal={{ mode: 'events' }} />
         </div>
       </div>
       <div className="grid grid-cols-6 gap-4 p-4 pt-0">

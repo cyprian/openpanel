@@ -38,7 +38,7 @@ import {
   ChartTooltipHeader,
   ChartTooltipItem,
 } from '@/components/charts/chart-tooltip';
-import { X_AXIS_STYLE_PROPS } from '@/components/report-chart/common/axis';
+import { X_AXIS_STYLE_PROPS } from '@/components/ml/chart-axis';
 import { useMlPageContext } from '@/hooks/use-page-context-helpers';
 import { handleErrorToastOptions, useTRPC } from '@/integrations/trpc/react';
 import {

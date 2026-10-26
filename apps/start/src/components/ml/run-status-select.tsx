@@ -6,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { IMlRunStatus } from '@openpanel/validation';
+import type { IMlRunStatus } from '@openpanel/core/modules/ml/ml.constants';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 

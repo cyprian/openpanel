@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AddProject from './add-project';
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   popModal: vi.fn(),
   invalidateQueries: vi.fn(),
+  success: vi.fn(),
   mutation: {
     isSuccess: false,
     isPending: false,
@@ -41,7 +43,7 @@ vi.mock('@/integrations/trpc/react', () => ({
   }),
 }));
 vi.mock('.', () => ({ popModal: mocks.popModal }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: mocks.success } }));
 vi.mock('./Modal/Container', () => ({
   ModalContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ModalHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
@@ -66,7 +68,11 @@ beforeEach(() => {
   mocks.mutation.data = undefined;
   sessionStorage.clear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('project creation after upstream sync', () => {
   it('keeps the ML tracking option alongside analytics options', () => {
@@ -85,7 +91,36 @@ describe('project creation after upstream sync', () => {
     });
   });
 
+
+  it('keeps the one-time ML credentials downloadable after navigating away', async () => {
+    const createObjectURL = vi.fn().mockReturnValue('blob:credentials');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    let downloadedAnchor: HTMLAnchorElement | undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedAnchor = this;
+    });
+    render(<AddProject />);
+    act(() => mocks.onSuccess?.({ ...project, types: ['ml'] }));
+    const notification = mocks.success.mock.calls[0]?.[1];
+    expect(notification.action.label).toBe('Save credentials');
+    notification.action.onClick();
+    expect(click).toHaveBeenCalledOnce();
+    expect(downloadedAnchor?.download).toBe('credentials.txt');
+    expect(downloadedAnchor?.href).toBe('blob:credentials');
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(text).toBe('CLIENT_ID=client-1\nCLIENT_SECRET=new-client-secret');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:credentials');
+  });
+
   it('shows analytics credentials and passes the secret to upstream tracking setup', () => {
+    sessionStorage.setItem('onboarding.clientSecret:another-project', 'other-secret');
     const view = render(<AddProject />);
     act(() => mocks.onSuccess?.(project));
     expect(mocks.popModal).not.toHaveBeenCalled();
@@ -98,6 +133,8 @@ describe('project creation after upstream sync', () => {
     expect(link.getAttribute('href')).toBe('/onboarding/project-1/connect');
     link.addEventListener('click', (event) => event.preventDefault());
     fireEvent.click(link);
-    expect(sessionStorage.getItem('onboarding.clientSecret')).toBe('new-client-secret');
+    expect(sessionStorage.getItem('onboarding.clientSecret:project-1')).toBe('new-client-secret');
+    expect(sessionStorage.getItem('onboarding.clientSecret')).toBeNull();
+    expect(sessionStorage.getItem('onboarding.clientSecret:another-project')).toBe('other-secret');
   });
 });

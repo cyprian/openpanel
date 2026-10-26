@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { shortId } from '@openpanel/common';
-import { isKind, zCreateNotificationRule } from '@openpanel/validation';
+import { shortId } from '@openpanel/shared';
+import { isKind } from '@openpanel/core/modules/integration/integration.constants';
+import { zCreateNotificationRule } from '@openpanel/core/modules/notification/notification.constants';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FilterIcon, PlusIcon, SaveIcon, TrashIcon } from 'lucide-react';
