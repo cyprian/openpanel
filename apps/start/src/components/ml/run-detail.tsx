@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { Tooltiper } from '@/components/ui/tooltip';
 import {
   Table,
   TableBody,
@@ -1189,40 +1188,31 @@ function EvaluationImageThumb({
 
   return (
     <Dialog onOpenChange={setIsOpen} open={isOpen}>
-      <Tooltiper
-        asChild
-        content={<EvaluationImagePreview image={image} />}
-        disabled={!image.dataUrl}
-        side="top"
-        avoidCollisions={false}
-        tooltipClassName="pointer-events-none p-0 overflow-hidden"
-      >
-        <DialogTrigger asChild disabled={!image.dataUrl}>
-          <button
-            aria-label={`View ${imageLabel}`}
-            className="relative h-16 w-20 overflow-hidden rounded-md border bg-def-100 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-            disabled={!image.dataUrl}
-            type="button"
-          >
-            {image.dataUrl ? (
-              <img
-                alt={imageLabel}
-                className="h-full w-full object-contain"
-                src={image.dataUrl}
-              />
-            ) : (
-              <span className="center-center h-full text-muted-foreground text-xs">
-                Missing
-              </span>
-            )}
-            {images.length > 1 && (
-              <span className="absolute right-1 bottom-1 rounded bg-background/90 px-1.5 py-0.5 font-medium text-[10px] shadow">
-                +{images.length - 1}
-              </span>
-            )}
-          </button>
-        </DialogTrigger>
-      </Tooltiper>
+      <DialogTrigger asChild disabled={!image.dataUrl}>
+        <button
+          aria-label={`View ${imageLabel}`}
+          className="relative h-16 w-20 overflow-hidden rounded-md border bg-def-100 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+          disabled={!image.dataUrl}
+          type="button"
+        >
+          {image.dataUrl ? (
+            <img
+              alt={imageLabel}
+              className="h-full w-full object-contain"
+              src={image.dataUrl}
+            />
+          ) : (
+            <span className="center-center h-full text-muted-foreground text-xs">
+              Missing
+            </span>
+          )}
+          {images.length > 1 && (
+            <span className="absolute right-1 bottom-1 rounded bg-background/90 px-1.5 py-0.5 font-medium text-[10px] shadow">
+              +{images.length - 1}
+            </span>
+          )}
+        </button>
+      </DialogTrigger>
       {image.dataUrl && isOpen && (
         <EvaluationImageDialog
           compareImages={compareImages}
@@ -1233,16 +1223,6 @@ function EvaluationImageThumb({
         />
       )}
     </Dialog>
-  );
-}
-
-function EvaluationImagePreview({ image }: { image: MlRunImage }) {
-  return (
-    <img
-      alt={getImageLabel(image)}
-      className="block h-[768px] w-[768px] max-w-none object-contain"
-      src={image.dataUrl}
-    />
   );
 }
 
