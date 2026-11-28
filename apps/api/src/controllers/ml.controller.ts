@@ -48,6 +48,7 @@ export const zUpdateMlRun = z.object({
       'failed',
       'crashed',
       'canceled',
+      'stopped',
       'completed',
     ])
     .transform((status) => (status === 'completed' ? 'finished' : status))

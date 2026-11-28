@@ -9,6 +9,7 @@ const STATUS_STYLES: Record<string, string> = {
   error: 'border-transparent bg-rose-600 text-white',
   crashed: 'border-transparent bg-fuchsia-600 text-white',
   canceled: 'border-transparent bg-zinc-600 text-white',
+  stopped: 'border-transparent bg-amber-600 text-white',
   archived: 'border-transparent bg-zinc-700 text-white',
 };
 

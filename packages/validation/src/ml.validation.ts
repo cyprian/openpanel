@@ -7,6 +7,7 @@ export const zMlRunStatus = z.enum([
   'failed',
   'crashed',
   'canceled',
+  'stopped',
 ]);
 
 export const zMlMetricDirection = z.enum(['up', 'down']);
