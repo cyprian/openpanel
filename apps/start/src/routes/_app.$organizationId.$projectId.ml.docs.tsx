@@ -467,7 +467,7 @@ run = opml.init(project="eyepic-iris-detection-mobile", resume=True)
 
 ## Finish runs
 
-Always finish a run so dashboards can separate finished, running, failed, and canceled experiments cleanly.
+Always finish a run so dashboards can separate finished, running, failed, canceled, and stopped experiments cleanly.
 
 \`\`\`python
 run.finish("finished")
@@ -481,11 +481,13 @@ Use \`failed\` when a training job exits unsuccessfully:
 run.finish("failed")
 \`\`\`
 
-Use \`canceled\` when a run is intentionally stopped before completion:
+Use \`stopped\` when a run ends early, for example after manual interruption or early stopping:
 
 \`\`\`python
-run.finish("canceled")
+run.finish("stopped")
 \`\`\`
+
+Use \`canceled\` when a run is canceled before completion. Both statuses record the end time.
 
 ## Dashboard areas
 

@@ -17,6 +17,7 @@ const ML_RUN_STATUSES = [
   'failed',
   'crashed',
   'canceled',
+  'stopped',
 ] as const satisfies readonly IMlRunStatus[];
 
 export function MlRunStatusSelect({

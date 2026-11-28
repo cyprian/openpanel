@@ -62,7 +62,7 @@ const ML_RUN_CREATED_EVENT = 'ml_run_created';
 const ML_RUN_STARTED_EVENT = 'ml_run_started';
 const ML_RUN_FINISHED_EVENT = 'ml_run_finished';
 const ML_RUN_ERROR_EVENT = 'ml_run_error';
-const ML_RUN_ENDED_STATUSES = ['finished', 'failed', 'crashed', 'canceled'];
+const ML_RUN_ENDED_STATUSES = ['finished', 'failed', 'crashed', 'canceled', 'stopped'];
 
 const ML_IMAGE_STORAGE_PROVIDER_LOCAL = 'local';
 

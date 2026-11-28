@@ -7,6 +7,7 @@ export const zMlRunStatus = z.enum([
   'failed',
   'crashed',
   'canceled',
+  'stopped',
 ]);
 
 export const zMlMetricDirection = z.enum(['up', 'down']);
@@ -122,6 +123,7 @@ export const zUpdateMlRun = z.object({
       'failed',
       'crashed',
       'canceled',
+      'stopped',
       'completed',
     ])
     .transform((status) => (status === 'completed' ? 'finished' : status))

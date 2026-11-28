@@ -69,6 +69,15 @@ describe('ML route contracts', () => {
     expect(response.status).toBe(400);
     expect(ml.createMlRun).not.toHaveBeenCalled();
   });
+  it('accepts stopped as a run status', async () => {
+    ml.updateMlRun.mockResolvedValue({ id: 'run-1', status: 'stopped' });
+    const response = await app.handle(new Request('http://localhost/ml/runs/run-1', {
+      method: 'PATCH', headers: { 'content-type': 'application/json', 'openpanel-client-secret': 'test-secret' },
+      body: JSON.stringify({ status: 'stopped' }),
+    }));
+    expect(response.status).toBe(200);
+    expect(ml.updateMlRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'run-1', projectId: 'project-1', status: 'stopped' }));
+  });
   it('accepts metrics for a run scoped to the authenticated project', async () => {
     const response = await request('/ml/runs/run-1/log', { metrics: { loss: 0.25 }, step: 4 });
     expect(response.status).toBe(202);

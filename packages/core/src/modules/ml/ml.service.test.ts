@@ -592,7 +592,7 @@ describe('ML run status events', () => {
     );
   });
 
-  it('emits a canceled event and ends the run when a run transitions to canceled', async () => {
+  it.each(['canceled', 'stopped'] as const)('emits an event and ends the run when it transitions to %s', async (status) => {
     const updatedAt = new Date('2026-07-02T14:00:00.000Z');
     const endedAt = new Date('2026-07-02T14:05:00.000Z');
     mocks.db.mlRun.findFirst.mockResolvedValue({
@@ -618,7 +618,7 @@ describe('ML run status events', () => {
       projectId: 'project-id',
       mlProjectId: 'ml-project-id',
       name: 'Run 1',
-      status: 'canceled',
+      status,
       startedAt: new Date('2026-07-02T12:00:00.000Z'),
       endedAt,
       updatedAt: endedAt,
@@ -637,20 +637,20 @@ describe('ML run status events', () => {
     await ml.updateMlRun({
       projectId: 'project-id',
       id: 'run-id',
-      status: 'canceled',
+      status,
     });
 
     expect(mocks.db.mlRun.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          status: 'canceled',
+          status,
           endedAt: expect.any(Date),
         }),
       })
     );
     expect(mocks.createEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: 'ml_run_canceled',
+        name: `ml_run_${status}`,
         projectId: 'project-id',
         createdAt: endedAt,
         properties: expect.objectContaining({
@@ -658,7 +658,7 @@ describe('ML run status events', () => {
           ml_project_name: 'Compression',
           ml_run_id: 'run-id',
           ml_run_name: 'Run 1',
-          status: 'canceled',
+          status,
           previous_status: 'running',
         }),
       })
